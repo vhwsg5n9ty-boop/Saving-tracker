@@ -1,0 +1,1717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Savings Tracker — Money In, Money Out</title>
+
+<style>
+  /* =========================================================================
+     1. DESIGN TOKENS
+     A "savings jar" is the signature visual: a glass capsule that fills with
+     a warm gold liquid as real leftover money (what you got paid minus what
+     you've already paid out) gets closer to the goal. Palette is a cool
+     "night market" gradient (indigo/teal) with gold reserved for the jar,
+     green for "paid to me", orange for "still waiting", and red for
+     "money you owe" — so every number has its own easy-to-spot color.
+     ========================================================================= */
+  :root {
+    /* backgrounds */
+    --bg-1: #eaf2ff;
+    --bg-2: #f1ecff;
+    --bg-3: #fff8ea;
+    --page-text: #201f36;
+
+    /* glass surfaces */
+    --glass-bg: rgba(255, 255, 255, 0.58);
+    --glass-bg-strong: rgba(255, 255, 255, 0.78);
+    --glass-border: rgba(255, 255, 255, 0.65);
+    --glass-shadow: rgba(43, 40, 90, 0.14);
+
+    /* text */
+    --text-primary: #1c1b33;
+    --text-secondary: #55536f;
+    --text-muted: #86849f;
+
+    /* accents */
+    --accent-violet: #6f63f0;
+    --accent-violet-light: #9b90ff;
+    --accent-teal: #22c7b5;
+    --accent-gold: #e7ab3c;
+    --accent-gold-light: #ffd876;
+    --accent-green: #2fb787;
+    --accent-orange: #f2924a;
+    --accent-red: #ea5f6d;
+    --accent-red-light: #ff8a96;
+
+    /* radii */
+    --radius-lg: 26px;
+    --radius-md: 18px;
+    --radius-sm: 12px;
+    --radius-pill: 999px;
+
+    /* type */
+    --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI", "Avenir Next", Avenir, sans-serif;
+    --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  /* Dark theme overrides — toggled via [data-theme="dark"] on <html> */
+  [data-theme="dark"] {
+    --bg-1: #0c0c1a;
+    --bg-2: #15132c;
+    --bg-3: #191529;
+    --page-text: #eceafe;
+
+    --glass-bg: rgba(32, 29, 58, 0.55);
+    --glass-bg-strong: rgba(38, 34, 66, 0.8);
+    --glass-border: rgba(255, 255, 255, 0.09);
+    --glass-shadow: rgba(0, 0, 0, 0.45);
+
+    --text-primary: #f1f0ff;
+    --text-secondary: #b6b3d6;
+    --text-muted: #7d7aa0;
+
+    --accent-violet: #8a7fff;
+    --accent-teal: #35ded0;
+    --accent-gold: #f0b94a;
+    --accent-gold-light: #ffdd8a;
+    --accent-green: #3fd6a0;
+    --accent-orange: #ff9d5c;
+    --accent-red: #ff7686;
+    --accent-red-light: #ffa3ac;
+  }
+
+  /* =========================================================================
+     2. RESET & BASE
+     ========================================================================= */
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: var(--font-body);
+    color: var(--text-primary);
+    background:
+      radial-gradient(ellipse at top left, var(--bg-2), transparent 55%),
+      radial-gradient(ellipse at bottom right, var(--bg-3), transparent 55%),
+      var(--bg-1);
+    transition: background 400ms ease, color 400ms ease;
+    overflow-x: hidden;
+  }
+  h1, h2, h3 { font-family: var(--font-display); margin: 0; color: var(--text-primary); }
+  p { margin: 0; }
+  button { font-family: inherit; }
+  input, select { font-family: inherit; color: inherit; }
+
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-violet);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection { background: var(--accent-violet-light); color: #fff; }
+
+  /* Decorative ambient blobs behind everything */
+  .ambient-blob {
+    position: fixed;
+    border-radius: 50%;
+    filter: blur(70px);
+    opacity: 0.55;
+    z-index: 0;
+    pointer-events: none;
+    animation: driftBlob 26s ease-in-out infinite alternate;
+  }
+  .blob-a { width: 420px; height: 420px; top: -140px; left: -120px; background: var(--accent-violet-light); }
+  .blob-b { width: 380px; height: 380px; bottom: -160px; right: -100px; background: var(--accent-teal); animation-delay: -8s; }
+  .blob-c { width: 300px; height: 300px; top: 40%; right: 15%; background: var(--accent-gold-light); opacity: 0.28; animation-delay: -16s; }
+
+  @keyframes driftBlob {
+    0%   { transform: translate(0, 0) scale(1); }
+    100% { transform: translate(40px, 30px) scale(1.12); }
+  }
+
+  /* =========================================================================
+     3. LAYOUT SHELL
+     ========================================================================= */
+  .app-shell {
+    position: relative;
+    z-index: 1;
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 20px 24px 64px;
+  }
+
+  .glass-panel {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 12px 32px var(--glass-shadow);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    transition: background 400ms ease, border-color 400ms ease, transform 200ms ease, box-shadow 200ms ease;
+  }
+
+  .eyebrow {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
+
+  section { margin-top: 22px; }
+
+  /* Page-load stagger animation */
+  .fade-up {
+    animation: fadeUp 620ms cubic-bezier(.2,.7,.3,1) both;
+  }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(14px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /* =========================================================================
+     4. HEADER
+     ========================================================================= */
+  .app-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 22px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-icon {
+    width: 42px; height: 42px;
+    border-radius: 14px;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, var(--accent-violet), var(--accent-teal));
+    color: #fff;
+    flex-shrink: 0;
+    box-shadow: 0 6px 16px rgba(111, 99, 240, 0.35);
+  }
+  .brand-icon svg { width: 22px; height: 22px; }
+  .brand-text h1 { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.01em; }
+  .brand-text p { font-size: 0.82rem; color: var(--text-secondary); margin-top: 2px; }
+
+  .theme-toggle {
+    width: 44px; height: 44px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong);
+    color: var(--text-primary);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    transition: transform 180ms ease, box-shadow 180ms ease;
+  }
+  .theme-toggle:hover { transform: translateY(-2px) rotate(8deg); box-shadow: 0 8px 18px var(--glass-shadow); }
+  .theme-toggle svg { width: 20px; height: 20px; }
+
+  /* =========================================================================
+     5. GOAL / "SAVINGS JAR" — signature element
+     ========================================================================= */
+  .goal-panel { padding: 26px 28px; }
+  .goal-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 18px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+  .goal-big-percent {
+    font-size: 2.4rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .goal-form { display: flex; gap: 8px; flex-wrap: wrap; }
+  .goal-form input {
+    width: 170px;
+    padding: 10px 14px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong);
+    color: var(--text-primary);
+    font-size: 0.9rem;
+  }
+
+  .jar-track {
+    position: relative;
+    height: 54px;
+    border-radius: var(--radius-pill);
+    background: var(--glass-bg-strong);
+    border: 1px solid var(--glass-border);
+    overflow: hidden;
+    box-shadow: inset 0 2px 8px rgba(0,0,0,0.12);
+  }
+  .jar-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 0%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--accent-gold), var(--accent-gold-light));
+    transition: width 900ms cubic-bezier(.22,.9,.28,1);
+    overflow: hidden;
+  }
+  .jar-shimmer {
+    position: absolute;
+    top: 0; bottom: 0; left: -40%;
+    width: 40%;
+    background: linear-gradient(100deg, transparent, rgba(255,255,255,0.55), transparent);
+    animation: shimmerSweep 3.4s ease-in-out infinite;
+  }
+  @keyframes shimmerSweep {
+    0%   { left: -40%; }
+    100% { left: 130%; }
+  }
+  .jar-bubble {
+    position: absolute;
+    bottom: -10px;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.65);
+    animation: bubbleRise 3.6s ease-in infinite;
+  }
+  .jar-bubble:nth-child(2) { left: 18%; width: 4px; height: 4px; animation-delay: 0.4s; animation-duration: 3s; }
+  .jar-bubble:nth-child(3) { left: 42%; animation-delay: 1.3s; animation-duration: 4.1s; }
+  .jar-bubble:nth-child(4) { left: 65%; width: 5px; height: 5px; animation-delay: 0.8s; animation-duration: 3.5s; }
+  .jar-bubble:nth-child(5) { left: 84%; width: 3px; height: 3px; animation-delay: 2s; animation-duration: 3.2s; }
+  @keyframes bubbleRise {
+    0%   { transform: translateY(0) scale(1); opacity: 0.8; }
+    100% { transform: translateY(-52px) scale(0.6); opacity: 0; }
+  }
+  .jar-percent {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 0.92rem;
+    color: var(--text-primary);
+    text-shadow: 0 1px 2px rgba(255,255,255,0.4);
+    font-variant-numeric: tabular-nums;
+  }
+  [data-theme="dark"] .jar-percent { text-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+
+  .goal-caption { margin-top: 12px; font-size: 0.88rem; color: var(--text-secondary); }
+
+  /* =========================================================================
+     6. STAT CARDS
+     ========================================================================= */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 18px;
+  }
+  .stat-card {
+    padding: 20px 22px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .stat-card:hover { transform: translateY(-3px); box-shadow: 0 16px 34px var(--glass-shadow); }
+  .stat-icon-wrap {
+    width: 46px; height: 46px;
+    border-radius: 14px;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff;
+  }
+  .stat-icon-wrap svg { width: 22px; height: 22px; }
+  .stat-earned .stat-icon-wrap { background: linear-gradient(135deg, var(--accent-violet), var(--accent-violet-light)); }
+  .stat-paid .stat-icon-wrap { background: linear-gradient(135deg, var(--accent-green), #52d6a6); }
+  .stat-pending .stat-icon-wrap { background: linear-gradient(135deg, var(--accent-orange), #ffb27a); }
+  .stat-owe .stat-icon-wrap { background: linear-gradient(135deg, var(--accent-red), var(--accent-red-light)); }
+  .stat-left .stat-icon-wrap { background: linear-gradient(135deg, var(--accent-gold), var(--accent-gold-light)); }
+  .stat-count .stat-icon-wrap { background: linear-gradient(135deg, var(--accent-teal), #5be6d8); }
+  .stat-value {
+    display: block;
+    font-size: 1.36rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+  }
+
+  /* =========================================================================
+     7. CHARTS
+     ========================================================================= */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr;
+    gap: 18px;
+  }
+  .chart-card { padding: 20px 22px 16px; }
+  .chart-card-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .chart-card-header h3 { font-size: 1rem; font-weight: 700; }
+  .chart-card canvas { width: 100%; height: 200px; display: block; }
+  .chart-empty {
+    height: 200px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.86rem;
+    padding: 0 20px;
+  }
+  .donut-legend { display: flex; gap: 18px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+  .legend-item { font-size: 0.84rem; color: var(--text-secondary); display: flex; align-items: center; gap: 7px; }
+  .legend-item strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+  /* =========================================================================
+     8. FORM PANEL
+     ========================================================================= */
+  .form-panel { padding: 24px 26px; }
+  .form-panel h2 { font-size: 1.08rem; font-weight: 700; margin-bottom: 16px; }
+  .form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 14px;
+  }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }
+  .field input[type="text"],
+  .field input[type="number"],
+  .field input[type="date"] {
+    padding: 11px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong);
+    color: var(--text-primary);
+    font-size: 0.94rem;
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+  }
+  .field input:focus {
+    border-color: var(--accent-violet);
+    box-shadow: 0 0 0 3px rgba(111, 99, 240, 0.18);
+  }
+  .field.has-error input { border-color: var(--accent-red); }
+  .field-error { font-size: 0.76rem; color: var(--accent-red); min-height: 1em; }
+
+  .type-toggle, .status-toggle { display: flex; gap: 10px; flex-wrap: wrap; }
+  .type-toggle input[type="radio"],
+  .status-toggle input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .type-pill, .status-pill {
+    cursor: pointer;
+    padding: 10px 20px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong);
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    transition: all 160ms ease;
+  }
+  .type-toggle input:checked + .type-pill.earning { background: var(--accent-teal); border-color: var(--accent-teal); color: #fff; }
+  .type-toggle input:checked + .type-pill.owe { background: var(--accent-red); border-color: var(--accent-red); color: #fff; }
+  .status-toggle input:checked + .status-pill.pending { background: var(--accent-orange); border-color: var(--accent-orange); color: #fff; }
+  .status-toggle input:checked + .status-pill.paid { background: var(--accent-green); border-color: var(--accent-green); color: #fff; }
+  .type-toggle input:focus-visible + .type-pill,
+  .status-toggle input:focus-visible + .status-pill { outline: 2px solid var(--accent-violet); outline-offset: 2px; }
+
+  .form-actions { display: flex; gap: 12px; margin-top: 6px; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 22px;
+    border-radius: var(--radius-pill);
+    border: 1px solid transparent;
+    font-size: 0.9rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease;
+    white-space: nowrap;
+  }
+  .btn svg { width: 16px; height: 16px; }
+  .btn:hover { transform: translateY(-2px); }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent-violet), var(--accent-violet-light));
+    color: #fff;
+    box-shadow: 0 8px 20px rgba(111, 99, 240, 0.35);
+  }
+  .btn-secondary {
+    background: var(--glass-bg-strong);
+    border-color: var(--glass-border);
+    color: var(--text-primary);
+  }
+  .btn-ghost { background: transparent; border-color: var(--glass-border); color: var(--text-secondary); }
+  .btn-danger { background: var(--accent-red); color: #fff; }
+  .file-btn { position: relative; overflow: hidden; }
+
+  /* =========================================================================
+     9. TABLE PANEL
+     ========================================================================= */
+  .table-panel { padding: 22px 24px 8px; }
+  .table-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .search-wrap {
+    position: relative;
+    flex: 1 1 220px;
+    min-width: 180px;
+  }
+  .search-wrap svg {
+    position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+    width: 16px; height: 16px; color: var(--text-muted);
+  }
+  .search-wrap input {
+    width: 100%;
+    padding: 10px 14px 10px 38px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong);
+    color: var(--text-primary);
+    font-size: 0.9rem;
+  }
+  #statusFilter, #typeFilter {
+    padding: 10px 16px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong);
+    color: var(--text-primary);
+    font-size: 0.88rem;
+    cursor: pointer;
+  }
+  .toolbar-actions { display: flex; gap: 10px; margin-left: auto; }
+
+  .table-scroll { overflow-x: auto; padding-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    text-align: left;
+    font-size: 0.74rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    font-weight: 700;
+    padding: 10px 12px;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  thead th:hover { color: var(--text-primary); }
+  .sort-arrow { display: inline-block; width: 10px; }
+  th.sort-asc .sort-arrow::after { content: "▲"; font-size: 0.6em; }
+  th.sort-desc .sort-arrow::after { content: "▼"; font-size: 0.6em; }
+  th.col-actions { cursor: default; text-align: right; }
+
+  tbody tr { border-top: 1px solid var(--glass-border); transition: background 140ms ease; }
+  tbody tr:hover { background: rgba(111, 99, 240, 0.06); }
+  tbody td { padding: 13px 12px; font-size: 0.92rem; color: var(--text-primary); }
+  .cell-amount { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .cell-actions { text-align: right; white-space: nowrap; }
+
+  .status-badge, .type-badge {
+    display: inline-block;
+    padding: 5px 13px;
+    border-radius: var(--radius-pill);
+    font-size: 0.76rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .status-badge.paid { background: rgba(47, 183, 135, 0.16); color: var(--accent-green); }
+  .status-badge.pending { background: rgba(242, 146, 74, 0.16); color: var(--accent-orange); }
+  .type-badge.earning { background: rgba(34, 199, 181, 0.16); color: var(--accent-teal); }
+  .type-badge.owe { background: rgba(234, 95, 109, 0.16); color: var(--accent-red); }
+
+  .icon-btn {
+    width: 34px; height: 34px;
+    border-radius: 10px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    margin-left: 6px;
+    transition: transform 140ms ease, color 140ms ease, background 140ms ease;
+  }
+  .icon-btn svg { width: 15px; height: 15px; }
+  .icon-btn:hover { transform: translateY(-2px); color: var(--accent-violet); }
+  .icon-btn-danger:hover { color: var(--accent-red); }
+
+  .empty-row td {
+    text-align: center;
+    padding: 38px 12px;
+    color: var(--text-muted);
+    font-size: 0.92rem;
+  }
+  .empty-row td::before { content: none; }
+
+  /* =========================================================================
+     10. FOOTER
+     ========================================================================= */
+  .app-footer {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    margin-top: 34px;
+    padding: 0 20px;
+  }
+
+  /* =========================================================================
+     11. TOASTS
+     ========================================================================= */
+  .toast-container {
+    position: fixed;
+    bottom: 22px;
+    right: 22px;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: min(90vw, 340px);
+  }
+  .toast {
+    padding: 13px 18px;
+    border-radius: var(--radius-md);
+    background: var(--glass-bg-strong);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 10px 26px var(--glass-shadow);
+    backdrop-filter: blur(18px);
+    color: var(--text-primary);
+    font-size: 0.88rem;
+    font-weight: 600;
+    opacity: 0;
+    transform: translateX(30px);
+    transition: opacity 260ms ease, transform 260ms ease;
+    border-left: 4px solid var(--accent-violet);
+  }
+  .toast.show { opacity: 1; transform: translateX(0); }
+  .toast-success { border-left-color: var(--accent-green); }
+  .toast-error { border-left-color: var(--accent-red); }
+
+  /* =========================================================================
+     12. MODAL
+     ========================================================================= */
+  .modal-backdrop {
+    position: fixed; inset: 0;
+    background: rgba(10, 8, 25, 0.45);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 1100;
+    padding: 20px;
+    opacity: 0;
+    transition: opacity 200ms ease;
+  }
+  .modal-backdrop.show { opacity: 1; }
+  .modal-backdrop[hidden] { display: none; }
+  .modal {
+    width: 100%;
+    max-width: 380px;
+    padding: 26px;
+    transform: scale(0.94);
+    transition: transform 200ms ease;
+  }
+  .modal-backdrop.show .modal { transform: scale(1); }
+  .modal h3 { font-size: 1.05rem; margin-bottom: 10px; }
+  .modal p { color: var(--text-secondary); font-size: 0.9rem; line-height: 1.45; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+
+  /* =========================================================================
+     13. RESPONSIVE BREAKPOINTS
+     ========================================================================= */
+  @media (max-width: 900px) {
+    .charts-grid { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 640px) {
+    .app-shell { padding: 14px 14px 48px; }
+    .app-header { padding: 14px 16px; }
+    .brand-text p { display: none; }
+    .form-row { grid-template-columns: 1fr; }
+    .goal-header { align-items: flex-start; }
+    .goal-form input { width: 100%; }
+    .goal-form { width: 100%; }
+    .toolbar-actions { margin-left: 0; width: 100%; }
+    .toolbar-actions .btn { flex: 1; }
+  }
+
+  @media (max-width: 700px) {
+    /* Table becomes a stack of glass cards on small screens */
+    #entriesTable thead { display: none; }
+    #entriesTable, #entriesTable tbody, #entriesTable tr, #entriesTable td { display: block; width: 100%; }
+    #entriesTable tr {
+      margin-bottom: 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg-strong);
+      padding: 6px 14px;
+    }
+    #entriesTable tr:hover { background: var(--glass-bg-strong); }
+    #entriesTable td {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 0;
+      border-top: 1px dashed var(--glass-border);
+      text-align: right;
+    }
+    #entriesTable tr td:first-child { border-top: none; }
+    #entriesTable td::before {
+      content: attr(data-label);
+      font-weight: 700;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      text-align: left;
+    }
+    .cell-actions { justify-content: flex-end !important; }
+    .empty-row { border: none !important; background: transparent !important; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- Ambient decorative background blobs -->
+  <div class="ambient-blob blob-a" aria-hidden="true"></div>
+  <div class="ambient-blob blob-b" aria-hidden="true"></div>
+  <div class="ambient-blob blob-c" aria-hidden="true"></div>
+
+  <div class="app-shell">
+
+    <!-- ============================== HEADER ============================== -->
+    <header class="app-header glass-panel fade-up">
+      <div class="brand">
+        <span class="brand-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2Z"/><path d="M16 7V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v2"/><circle cx="16" cy="13" r="1.4"/></svg>
+        </span>
+        <div class="brand-text">
+          <h1>Savings Tracker</h1>
+          <p>Money coming to you, money you've got, and money you owe — all in one place!</p>
+        </div>
+      </div>
+      <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch between light and dark mode">
+        <svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+      </button>
+    </header>
+
+    <!-- ============================== GOAL / JAR ============================== -->
+    <section class="goal-panel glass-panel fade-up" style="animation-delay:60ms">
+      <div class="goal-header">
+        <div>
+          <span class="eyebrow">Your Savings Goal</span>
+          <div class="goal-big-percent" id="goalBigPercent">—</div>
+        </div>
+        <form class="goal-form" id="goalForm">
+          <label for="goalInput" class="sr-only">Set your savings goal amount</label>
+          <input type="number" id="goalInput" min="0" step="0.01" placeholder="I want to save… $5000" />
+          <button type="submit" class="btn btn-secondary">Set Goal</button>
+        </form>
+      </div>
+      <div class="jar-track" id="jarTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="How close you are to your savings goal">
+        <div class="jar-fill" id="jarFill">
+          <span class="jar-shimmer"></span>
+          <span class="jar-bubble"></span>
+          <span class="jar-bubble"></span>
+          <span class="jar-bubble"></span>
+          <span class="jar-bubble"></span>
+          <span class="jar-bubble"></span>
+        </div>
+        <span class="jar-percent" id="jarPercent">0%</span>
+      </div>
+      <p class="goal-caption" id="goalCaption">Pick a savings goal to see how close you are! 🎯</p>
+    </section>
+
+    <!-- ============================== STAT CARDS ============================== -->
+    <section class="stats-grid">
+      <div class="stat-card glass-panel stat-earned fade-up" style="animation-delay:100ms">
+        <span class="stat-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+        </span>
+        <div>
+          <span class="eyebrow">Money You've Earned</span>
+          <span class="stat-value" id="statEarned">$0.00</span>
+        </div>
+      </div>
+      <div class="stat-card glass-panel stat-paid fade-up" style="animation-delay:130ms">
+        <span class="stat-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9"/></svg>
+        </span>
+        <div>
+          <span class="eyebrow">Money You Got</span>
+          <span class="stat-value" id="statPaid">$0.00</span>
+        </div>
+      </div>
+      <div class="stat-card glass-panel stat-pending fade-up" style="animation-delay:160ms">
+        <span class="stat-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        </span>
+        <div>
+          <span class="eyebrow">Still Waiting For</span>
+          <span class="stat-value" id="statPending">$0.00</span>
+        </div>
+      </div>
+      <div class="stat-card glass-panel stat-owe fade-up" style="animation-delay:190ms">
+        <span class="stat-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 15l6-6"/><path d="M10 9h5v5"/></svg>
+        </span>
+        <div>
+          <span class="eyebrow">Money You Owe</span>
+          <span class="stat-value" id="statOwe">$0.00</span>
+        </div>
+      </div>
+      <div class="stat-card glass-panel stat-left fade-up" style="animation-delay:220ms">
+        <span class="stat-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6Z"/></svg>
+        </span>
+        <div>
+          <span class="eyebrow">What You Have Left</span>
+          <span class="stat-value" id="statLeft">$0.00</span>
+        </div>
+      </div>
+      <div class="stat-card glass-panel stat-count fade-up" style="animation-delay:250ms">
+        <span class="stat-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+        </span>
+        <div>
+          <span class="eyebrow">Things You're Tracking</span>
+          <span class="stat-value" id="statCount">0</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== CHARTS ============================== -->
+    <section class="charts-grid">
+      <div class="chart-card glass-panel fade-up" style="animation-delay:300ms">
+        <div class="chart-card-header">
+          <h3>Money Earned Each Month</h3>
+          <span class="eyebrow" style="margin:0">Last 6 months</span>
+        </div>
+        <canvas id="barChart" height="200"></canvas>
+        <p class="chart-empty" id="barChartEmpty">Add something you've earned to see this chart! 📊</p>
+      </div>
+      <div class="chart-card glass-panel fade-up" style="animation-delay:340ms">
+        <div class="chart-card-header">
+          <h3>Paid vs. Still Waiting</h3>
+        </div>
+        <canvas id="donutChart" height="200"></canvas>
+        <div class="donut-legend" id="donutLegend"></div>
+      </div>
+    </section>
+
+    <!-- ============================== ADD / EDIT FORM ============================== -->
+    <section class="form-panel glass-panel fade-up" id="entryFormPanel" style="animation-delay:380ms">
+      <h2 id="formTitle">Add Something New 📝</h2>
+      <form id="entryForm" novalidate>
+        <div class="field" style="margin-bottom:16px;">
+          <label id="typeQuestionLabel">What kind of money is this?</label>
+          <div class="type-toggle" role="radiogroup" aria-labelledby="typeQuestionLabel">
+            <input type="radio" name="entryType" id="typeEarning" value="earning" checked />
+            <label for="typeEarning" class="type-pill earning">💰 Someone Owes Me</label>
+            <input type="radio" name="entryType" id="typeOwe" value="owe" />
+            <label for="typeOwe" class="type-pill owe">🧾 I Owe Someone</label>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="jobInput" id="nameLabel">What's the job?</label>
+            <input type="text" id="jobInput" maxlength="80" placeholder="e.g. Mowed the lawn" />
+            <span class="field-error" id="jobError"></span>
+          </div>
+          <div class="field">
+            <label for="amountInput">How much money?</label>
+            <input type="number" id="amountInput" min="0.01" step="0.01" placeholder="0.00" />
+            <span class="field-error" id="amountError"></span>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="dateInput">What day?</label>
+            <input type="date" id="dateInput" />
+            <span class="field-error" id="dateError"></span>
+          </div>
+          <div class="field">
+            <label id="statusQuestionLabel">Have they paid you?</label>
+            <div class="status-toggle" role="radiogroup" aria-labelledby="statusQuestionLabel">
+              <input type="radio" name="status" id="statusPending" value="Pending" checked />
+              <label for="statusPending" class="status-pill pending">Not Yet</label>
+              <input type="radio" name="status" id="statusPaid" value="Paid" />
+              <label for="statusPaid" class="status-pill paid">Paid! ✅</label>
+            </div>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" id="submitBtn">Add It! 🎉</button>
+          <button type="button" class="btn btn-ghost" id="cancelEditBtn" hidden>Cancel</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============================== TABLE ============================== -->
+    <section class="table-panel glass-panel fade-up" style="animation-delay:420ms">
+      <div class="table-toolbar">
+        <div class="search-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+          <label for="searchInput" class="sr-only">Search by name</label>
+          <input type="search" id="searchInput" placeholder="Search…" />
+        </div>
+        <label for="typeFilter" class="sr-only">Filter by type</label>
+        <select id="typeFilter">
+          <option value="all">Everything</option>
+          <option value="earning">💰 Owed to Me</option>
+          <option value="owe">🧾 I Owe</option>
+        </select>
+        <label for="statusFilter" class="sr-only">Filter by status</label>
+        <select id="statusFilter">
+          <option value="all">All statuses</option>
+          <option value="Paid">Paid! ✅</option>
+          <option value="Pending">Not Yet</option>
+        </select>
+        <div class="toolbar-actions">
+          <button type="button" class="btn btn-secondary" id="exportBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+            Save as CSV
+          </button>
+          <label class="btn btn-secondary file-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9"/><path d="M7 14l5-5 5 5"/><path d="M5 3h14"/></svg>
+            Load a CSV
+            <input type="file" id="importInput" accept=".csv,text/csv" class="sr-only" />
+          </label>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table id="entriesTable">
+          <thead>
+            <tr>
+              <th data-key="type">Type <span class="sort-arrow"></span></th>
+              <th data-key="name">What <span class="sort-arrow"></span></th>
+              <th data-key="amount">How Much <span class="sort-arrow"></span></th>
+              <th data-key="date">Day <span class="sort-arrow"></span></th>
+              <th data-key="status">Status <span class="sort-arrow"></span></th>
+              <th class="col-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="entriesBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="app-footer">
+      Everything you add stays right here in your browser. Nothing gets sent anywhere else — it's just for you! 🔒
+    </footer>
+  </div>
+
+  <!-- ============================== TOASTS ============================== -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- ============================== DELETE CONFIRM MODAL ============================== -->
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <div class="modal glass-panel" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h3 id="modalTitle">Delete This? 🗑️</h3>
+      <p id="modalBody">This can't be undone.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="modalCancelBtn">Cancel</button>
+        <button type="button" class="btn btn-danger" id="modalConfirmBtn">Delete</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ===========================================================================
+   SAVINGS TRACKER — APPLICATION LOGIC
+   Each entry is either:
+     - "earning": money someone owes/paid to YOU (job name, Pending/Paid)
+     - "owe":     money YOU owe someone else (person's name, Pending/Paid)
+   Sections:
+     1. State & storage (with migration from the older, earning-only format)
+     2. Utility helpers (formatting, escaping, ids, dates)
+     3. Rendering (stats, goal jar, table)
+     4. Canvas charts (bar + donut) — earnings only
+     5. CSV export / import
+     6. Toasts & delete-confirm modal
+     7. Form / edit / event wiring, theme toggle, init
+   =========================================================================== */
+
+/* ---------- 1. STATE & STORAGE ---------- */
+const STORAGE_KEYS = { entries: 'st_entries', goal: 'st_goal', theme: 'st_theme' };
+
+let entries = [];      // { id, type:'earning'|'owe', name, amount, date:'YYYY-MM-DD', status:'Paid'|'Pending' }
+let goal = 0;          // number
+let editingId = null;  // id of entry currently being edited, or null
+let searchTerm = '';
+let statusFilter = 'all';
+let typeFilter = 'all';
+let sortKey = 'date';
+let sortDir = 'desc';
+
+function loadData() {
+  try {
+    entries = JSON.parse(localStorage.getItem(STORAGE_KEYS.entries)) || [];
+  } catch (err) {
+    entries = [];
+  }
+  // Migrate entries saved by the earlier, earning-only version of this app.
+  entries.forEach(e => {
+    if (!e.type) e.type = 'earning';
+    if (e.name === undefined && e.job !== undefined) e.name = e.job;
+  });
+
+  const savedGoal = localStorage.getItem(STORAGE_KEYS.goal);
+  goal = savedGoal ? parseFloat(savedGoal) : 0;
+  if (isNaN(goal)) goal = 0;
+}
+
+function saveEntries() {
+  try { localStorage.setItem(STORAGE_KEYS.entries, JSON.stringify(entries)); }
+  catch (err) { showToast('Could not save your data (storage may be full).', 'error'); }
+}
+
+function saveGoal() {
+  try { localStorage.setItem(STORAGE_KEYS.goal, String(goal)); }
+  catch (err) { showToast('Could not save your goal.', 'error'); }
+}
+
+/* ---------- 2. UTILITY HELPERS ---------- */
+function uid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
+}
+
+const currencyFormatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+function formatCurrency(n) { return currencyFormatter.format(Number(n) || 0); }
+function formatCompactCurrency(n) {
+  if (n >= 1000) return '$' + (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+  return '$' + Math.round(n);
+}
+
+function escapeHTML(str) {
+  return String(str).replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
+function todayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// Parses a 'YYYY-MM-DD' string as a *local* date to avoid UTC off-by-one issues.
+function formatDateDisplay(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dateObj = new Date(y, m - 1, d);
+  return dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function debounce(fn, wait) {
+  let t;
+  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), wait); };
+}
+
+function getThemeColor(varName) {
+  return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+}
+
+/* ---------- 3. RENDERING ---------- */
+function computeTotals() {
+  const totalEarned = entries.filter(e => e.type === 'earning')
+    .reduce((s, e) => s + Number(e.amount), 0);
+  const totalGotPaid = entries.filter(e => e.type === 'earning' && e.status === 'Paid')
+    .reduce((s, e) => s + Number(e.amount), 0);
+  const totalWaiting = entries.filter(e => e.type === 'earning' && e.status === 'Pending')
+    .reduce((s, e) => s + Number(e.amount), 0);
+  const totalOwe = entries.filter(e => e.type === 'owe' && e.status === 'Pending')
+    .reduce((s, e) => s + Number(e.amount), 0);
+  const totalOwePaid = entries.filter(e => e.type === 'owe' && e.status === 'Paid')
+    .reduce((s, e) => s + Number(e.amount), 0);
+  // "What you have left" = money you've actually received minus money you've
+  // actually already paid out. Unpaid debts don't reduce it yet — they show
+  // up in "Money You Owe" instead, as a heads-up about what's coming.
+  const moneyLeft = totalGotPaid - totalOwePaid;
+  return { totalEarned, totalGotPaid, totalWaiting, totalOwe, totalOwePaid, moneyLeft };
+}
+
+function renderAll() {
+  renderStats();
+  renderGoal();
+  renderTable();
+  drawBarChart();
+  drawDonutChart();
+}
+
+function renderStats() {
+  const t = computeTotals();
+  document.getElementById('statEarned').textContent = formatCurrency(t.totalEarned);
+  document.getElementById('statPaid').textContent = formatCurrency(t.totalGotPaid);
+  document.getElementById('statPending').textContent = formatCurrency(t.totalWaiting);
+  document.getElementById('statOwe').textContent = formatCurrency(t.totalOwe);
+  document.getElementById('statLeft').textContent = formatCurrency(Math.max(0, t.moneyLeft));
+  document.getElementById('statCount').textContent = entries.length;
+}
+
+function renderGoal() {
+  const t = computeTotals();
+  const jarFill = document.getElementById('jarFill');
+  const jarPercent = document.getElementById('jarPercent');
+  const jarTrack = document.getElementById('jarTrack');
+  const caption = document.getElementById('goalCaption');
+  const bigPercent = document.getElementById('goalBigPercent');
+
+  if (!goal || goal <= 0) {
+    jarFill.style.width = '0%';
+    jarPercent.textContent = '0%';
+    jarTrack.setAttribute('aria-valuenow', '0');
+    bigPercent.textContent = '—';
+    caption.textContent = 'Pick a savings goal to see how close you are! 🎯';
+    return;
+  }
+
+  if (t.moneyLeft < 0) {
+    jarFill.style.width = '0%';
+    jarPercent.textContent = '0%';
+    jarTrack.setAttribute('aria-valuenow', '0');
+    bigPercent.textContent = '0%';
+    caption.textContent = `You've paid out more than you've gotten so far, so there's $0 saved right now. Keep going — you'll catch up! 💪`;
+    return;
+  }
+
+  const pct = Math.min(100, (t.moneyLeft / goal) * 100);
+  jarFill.style.width = pct + '%';
+  jarPercent.textContent = Math.round(pct) + '%';
+  jarTrack.setAttribute('aria-valuenow', String(Math.round(pct)));
+  bigPercent.textContent = Math.round(pct) + '%';
+
+  const remaining = Math.max(0, goal - t.moneyLeft);
+  caption.textContent = remaining > 0
+    ? `You have ${formatCurrency(t.moneyLeft)} saved (after paying people back). Just ${formatCurrency(remaining)} more to reach ${formatCurrency(goal)}! 🚀`
+    : `Goal reached! You've saved ${formatCurrency(t.moneyLeft)} of your ${formatCurrency(goal)} goal! 🎉`;
+}
+
+const editIconSVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const trashIconSVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+
+function getFilteredSortedEntries() {
+  let list = entries.slice();
+
+  if (searchTerm) {
+    const q = searchTerm.toLowerCase();
+    list = list.filter(e => e.name.toLowerCase().includes(q));
+  }
+  if (statusFilter !== 'all') {
+    list = list.filter(e => e.status === statusFilter);
+  }
+  if (typeFilter !== 'all') {
+    list = list.filter(e => e.type === typeFilter);
+  }
+
+  list.sort((a, b) => {
+    let av = a[sortKey], bv = b[sortKey];
+    if (sortKey === 'amount') { av = Number(av); bv = Number(bv); }
+    else { av = String(av).toLowerCase(); bv = String(bv).toLowerCase(); }
+    if (av < bv) return sortDir === 'asc' ? -1 : 1;
+    if (av > bv) return sortDir === 'asc' ? 1 : -1;
+    return 0;
+  });
+
+  return list;
+}
+
+function renderTable() {
+  const tbody = document.getElementById('entriesBody');
+  const list = getFilteredSortedEntries();
+
+  if (list.length === 0) {
+    const message = entries.length === 0
+      ? "Nothing here yet! Add your first entry above. 👆"
+      : "No matches — try a different search or filter.";
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="6">${message}</td></tr>`;
+    updateSortIndicators();
+    return;
+  }
+
+  tbody.innerHTML = list.map(e => `
+    <tr data-id="${e.id}">
+      <td data-label="Type"><span class="type-badge ${e.type}">${e.type === 'owe' ? '🧾 I Owe' : '💰 Owed to Me'}</span></td>
+      <td data-label="What">${escapeHTML(e.name)}</td>
+      <td data-label="How Much" class="cell-amount">${formatCurrency(e.amount)}</td>
+      <td data-label="Day">${formatDateDisplay(e.date)}</td>
+      <td data-label="Status"><span class="status-badge ${e.status.toLowerCase()}">${e.status === 'Paid' ? 'Paid! ✅' : 'Not Yet'}</span></td>
+      <td data-label="Actions" class="cell-actions">
+        <button type="button" class="icon-btn" data-action="edit" data-id="${e.id}" aria-label="Edit ${escapeHTML(e.name)}">${editIconSVG}</button>
+        <button type="button" class="icon-btn icon-btn-danger" data-action="delete" data-id="${e.id}" aria-label="Delete ${escapeHTML(e.name)}">${trashIconSVG}</button>
+      </td>
+    </tr>
+  `).join('');
+
+  updateSortIndicators();
+}
+
+function updateSortIndicators() {
+  document.querySelectorAll('#entriesTable th[data-key]').forEach(th => {
+    th.classList.remove('sort-asc', 'sort-desc');
+    if (th.dataset.key === sortKey) th.classList.add(sortDir === 'asc' ? 'sort-asc' : 'sort-desc');
+  });
+}
+
+/* ---------- 4. CANVAS CHARTS (earnings only) ---------- */
+function setupCanvas(canvas) {
+  const dpr = window.devicePixelRatio || 1;
+  const cssWidth = canvas.clientWidth;
+  const cssHeight = canvas.clientHeight;
+  if (cssWidth === 0 || cssHeight === 0) return null;
+  canvas.width = Math.round(cssWidth * dpr);
+  canvas.height = Math.round(cssHeight * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssWidth, cssHeight);
+  return { ctx, w: cssWidth, h: cssHeight };
+}
+
+function roundRectPath(ctx, x, y, width, height, radius) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + width - r, y);
+  ctx.arcTo(x + width, y, x + width, y + r, r);
+  ctx.lineTo(x + width, y + height);
+  ctx.lineTo(x, y + height);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+function getLastNMonths(n) {
+  const months = [];
+  const now = new Date();
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push({
+      key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+      label: d.toLocaleDateString('en-US', { month: 'short' }),
+      value: 0
+    });
+  }
+  return months;
+}
+
+function drawBarChart() {
+  const canvas = document.getElementById('barChart');
+  const emptyMsg = document.getElementById('barChartEmpty');
+  const months = getLastNMonths(6);
+
+  entries.filter(e => e.type === 'earning').forEach(e => {
+    const key = e.date.slice(0, 7);
+    const bucket = months.find(m => m.key === key);
+    if (bucket) bucket.value += Number(e.amount);
+  });
+
+  const hasData = months.some(m => m.value > 0);
+  canvas.style.display = hasData ? 'block' : 'none';
+  emptyMsg.style.display = hasData ? 'none' : 'flex';
+  if (!hasData) return;
+
+  const setup = setupCanvas(canvas);
+  if (!setup) return;
+  const { ctx, w, h } = setup;
+
+  const paddingLeft = 6, paddingRight = 6, paddingTop = 26, paddingBottom = 24;
+  const chartH = h - paddingTop - paddingBottom;
+  const chartW = w - paddingLeft - paddingRight;
+  const maxVal = Math.max(...months.map(m => m.value)) * 1.2 || 1;
+  const barSlot = chartW / months.length;
+  const barWidth = Math.min(38, barSlot * 0.5);
+
+  const violet = getThemeColor('--accent-violet');
+  const violetLight = getThemeColor('--accent-violet-light');
+  const textMuted = getThemeColor('--text-muted');
+  const textPrimary = getThemeColor('--text-primary');
+  const bodyFont = getThemeColor('--font-body') || 'sans-serif';
+
+  ctx.textAlign = 'center';
+
+  months.forEach((m, i) => {
+    const barH = (m.value / maxVal) * chartH;
+    const x = paddingLeft + barSlot * i + (barSlot - barWidth) / 2;
+    const y = paddingTop + chartH - barH;
+
+    if (m.value > 0) {
+      const grad = ctx.createLinearGradient(0, y, 0, paddingTop + chartH);
+      grad.addColorStop(0, violetLight);
+      grad.addColorStop(1, violet);
+      ctx.fillStyle = grad;
+      roundRectPath(ctx, x, y, barWidth, Math.max(barH, 2), 6);
+      ctx.fill();
+
+      ctx.fillStyle = textPrimary;
+      ctx.font = '600 11px ' + bodyFont;
+      ctx.fillText(formatCompactCurrency(m.value), x + barWidth / 2, y - 8);
+    } else {
+      ctx.fillStyle = 'rgba(128,128,128,0.18)';
+      roundRectPath(ctx, x, paddingTop + chartH - 3, barWidth, 3, 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = textMuted;
+    ctx.font = '11px ' + bodyFont;
+    ctx.fillText(m.label, x + barWidth / 2, paddingTop + chartH + 18);
+  });
+}
+
+function drawDonutChart() {
+  const canvas = document.getElementById('donutChart');
+  const legend = document.getElementById('donutLegend');
+  const t = computeTotals();
+  const total = t.totalGotPaid + t.totalWaiting;
+
+  if (total <= 0) {
+    canvas.style.display = 'none';
+    legend.innerHTML = '<p class="chart-empty" style="height:auto;padding:8px 0;">Add something you are owed to see this chart! 📊</p>';
+    return;
+  }
+  canvas.style.display = 'block';
+
+  const setup = setupCanvas(canvas);
+  if (!setup) return;
+  const { ctx, w, h } = setup;
+
+  const cx = w / 2, cy = h / 2;
+  const radius = Math.min(w, h) / 2 - 12;
+  const thickness = Math.max(14, radius * 0.32);
+
+  const green = getThemeColor('--accent-green');
+  const orange = getThemeColor('--accent-orange');
+  const textPrimary = getThemeColor('--text-primary');
+  const textMuted = getThemeColor('--text-muted');
+  const displayFont = getThemeColor('--font-display') || 'sans-serif';
+  const bodyFont = getThemeColor('--font-body') || 'sans-serif';
+
+  const paidAngle = (t.totalGotPaid / total) * Math.PI * 2;
+  const startAngle = -Math.PI / 2;
+  ctx.lineCap = 'butt';
+
+  if (paidAngle < Math.PI * 2 - 0.001) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, startAngle + paidAngle, startAngle + Math.PI * 2);
+    ctx.strokeStyle = orange;
+    ctx.lineWidth = thickness;
+    ctx.stroke();
+  }
+  if (paidAngle > 0.001) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, startAngle, startAngle + paidAngle);
+    ctx.strokeStyle = green;
+    ctx.lineWidth = thickness;
+    ctx.stroke();
+  }
+
+  const pct = Math.round((t.totalGotPaid / total) * 100);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = textPrimary;
+  ctx.font = '700 22px ' + displayFont;
+  ctx.fillText(pct + '%', cx, cy - 6);
+  ctx.fillStyle = textMuted;
+  ctx.font = '11px ' + bodyFont;
+  ctx.fillText('Paid', cx, cy + 14);
+
+  legend.innerHTML = `
+    <div class="legend-item"><span class="legend-dot" style="background:${green}"></span>Paid <strong>${formatCurrency(t.totalGotPaid)}</strong></div>
+    <div class="legend-item"><span class="legend-dot" style="background:${orange}"></span>Still Waiting <strong>${formatCurrency(t.totalWaiting)}</strong></div>
+  `;
+}
+
+/* ---------- 5. CSV EXPORT / IMPORT ---------- */
+function csvEscape(value) {
+  const str = String(value);
+  if (/[",\n\r]/.test(str)) return '"' + str.replace(/"/g, '""') + '"';
+  return str;
+}
+
+function exportCSV() {
+  if (entries.length === 0) { showToast("There's nothing to save yet — add an entry first.", 'error'); return; }
+  const header = ['Type', 'Name', 'Amount', 'Date', 'Status'];
+  const lines = [header.join(',')];
+  entries.forEach(e => {
+    const typeLabel = e.type === 'owe' ? 'I Owe' : 'Owed to Me';
+    lines.push([csvEscape(typeLabel), csvEscape(e.name), e.amount, e.date, e.status].join(','));
+  });
+  const csvContent = lines.join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `savings-tracker-${todayISO()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('Saved your list as a CSV file! 📥', 'success');
+}
+
+// Minimal RFC4180-style CSV parser: handles quoted fields, escaped quotes,
+// commas and newlines inside quotes.
+function parseCSV(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    const next = text[i + 1];
+
+    if (inQuotes) {
+      if (char === '"' && next === '"') { field += '"'; i++; }
+      else if (char === '"') { inQuotes = false; }
+      else { field += char; }
+    } else {
+      if (char === '"') { inQuotes = true; }
+      else if (char === ',') { row.push(field); field = ''; }
+      else if (char === '\r') { /* ignore, \n handles the break */ }
+      else if (char === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+      else { field += char; }
+    }
+  }
+  if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(cell => cell.trim() !== ''));
+}
+
+function normalizeDate(raw) {
+  if (!raw) return null;
+  raw = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+
+  let m = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+
+  const d = new Date(raw);
+  if (!isNaN(d.getTime())) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  return null;
+}
+
+function handleImportFile(file) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const rows = parseCSV(e.target.result);
+      if (rows.length === 0) { showToast('That file looks empty.', 'error'); return; }
+
+      const header = rows[0].map(h => h.trim().toLowerCase());
+      const dataRows = rows.slice(1);
+      const typeIdx = header.findIndex(h => h.includes('type'));
+      const nameIdx = header.findIndex(h => h.includes('name') || h.includes('job') || h.includes('person'));
+      const amountIdx = header.findIndex(h => h.includes('amount'));
+      const dateIdx = header.findIndex(h => h.includes('date'));
+      const statusIdx = header.findIndex(h => h.includes('status'));
+
+      if (nameIdx === -1 || amountIdx === -1 || dateIdx === -1) {
+        showToast('That CSV needs Name, Amount, and Date columns.', 'error');
+        return;
+      }
+
+      let added = 0, skipped = 0;
+      dataRows.forEach(r => {
+        const name = (r[nameIdx] || '').trim();
+        const amount = parseFloat((r[amountIdx] || '').replace(/[^0-9.\-]/g, ''));
+        const date = normalizeDate(r[dateIdx] || '');
+        let status = statusIdx > -1 ? (r[statusIdx] || '').trim().toLowerCase() : 'pending';
+        status = status.startsWith('paid') ? 'Paid' : 'Pending';
+        const typeRaw = typeIdx > -1 ? (r[typeIdx] || '').trim().toLowerCase() : 'earning';
+        const type = typeRaw.includes('i owe') ? 'owe' : 'earning';
+
+        if (!name || !amount || amount <= 0 || !date) { skipped++; return; }
+        entries.push({ id: uid(), type, name, amount, date, status });
+        added++;
+      });
+
+      saveEntries();
+      renderAll();
+      const skippedMsg = skipped ? `, skipped ${skipped} row${skipped === 1 ? '' : 's'} that didn't look right` : '';
+      showToast(`Loaded ${added} ${added === 1 ? 'entry' : 'entries'}${skippedMsg}.`, added > 0 ? 'success' : 'error');
+    } catch (err) {
+      console.error(err);
+      showToast('Could not read that file. Please check the CSV format.', 'error');
+    }
+  };
+  reader.onerror = () => showToast('Could not read that file.', 'error');
+  reader.readAsText(file);
+}
+
+/* ---------- 6. TOASTS & DELETE-CONFIRM MODAL ---------- */
+function showToast(message, type = 'success') {
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type}`;
+  toast.textContent = message;
+  container.appendChild(toast);
+  requestAnimationFrame(() => toast.classList.add('show'));
+  setTimeout(() => {
+    toast.classList.remove('show');
+    setTimeout(() => toast.remove(), 300);
+  }, 3200);
+}
+
+let pendingDeleteId = null;
+const modalBackdrop = document.getElementById('modalBackdrop');
+const modalConfirmBtn = document.getElementById('modalConfirmBtn');
+const modalCancelBtn = document.getElementById('modalCancelBtn');
+
+function requestDelete(id) {
+  const entry = entries.find(e => e.id === id);
+  if (!entry) return;
+  pendingDeleteId = id;
+  document.getElementById('modalBody').textContent =
+    `Delete "${entry.name}" for ${formatCurrency(entry.amount)}? You can't undo this.`;
+  openModal();
+}
+
+function openModal() {
+  modalBackdrop.hidden = false;
+  requestAnimationFrame(() => modalBackdrop.classList.add('show'));
+  modalConfirmBtn.focus();
+}
+
+function closeModal() {
+  modalBackdrop.classList.remove('show');
+  setTimeout(() => { modalBackdrop.hidden = true; }, 200);
+  pendingDeleteId = null;
+}
+
+modalConfirmBtn.addEventListener('click', () => {
+  if (pendingDeleteId) {
+    entries = entries.filter(e => e.id !== pendingDeleteId);
+    saveEntries();
+    renderAll();
+    showToast('Deleted.', 'success');
+  }
+  closeModal();
+});
+modalCancelBtn.addEventListener('click', closeModal);
+modalBackdrop.addEventListener('click', (e) => { if (e.target === modalBackdrop) closeModal(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modalBackdrop.hidden) closeModal(); });
+
+/* ---------- 7. FORM / EDIT / EVENT WIRING ---------- */
+function setFieldError(id, msg) {
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  const field = el.closest('.field');
+  if (field) field.classList.add('has-error');
+}
+function clearFieldErrors() {
+  document.querySelectorAll('.field-error').forEach(el => { el.textContent = ''; });
+  document.querySelectorAll('.field.has-error').forEach(el => el.classList.remove('has-error'));
+}
+
+// Updates the form's wording depending on whether the person picked
+// "Someone Owes Me" or "I Owe Someone" — this is what makes the form easy
+// to follow instead of showing generic labels for both cases.
+function updateFormLabelsForType() {
+  const type = document.querySelector('input[name="entryType"]:checked').value;
+  const nameLabel = document.getElementById('nameLabel');
+  const jobInput = document.getElementById('jobInput');
+  const statusQuestionLabel = document.getElementById('statusQuestionLabel');
+
+  if (type === 'owe') {
+    nameLabel.textContent = 'Who do you owe?';
+    jobInput.placeholder = 'e.g. Mom, my friend Alex';
+    statusQuestionLabel.textContent = 'Have you paid them?';
+  } else {
+    nameLabel.textContent = "What's the job?";
+    jobInput.placeholder = 'e.g. Mowed the lawn';
+    statusQuestionLabel.textContent = 'Have they paid you?';
+  }
+}
+document.querySelectorAll('input[name="entryType"]').forEach(r => {
+  r.addEventListener('change', updateFormLabelsForType);
+});
+
+function resetForm() {
+  editingId = null;
+  document.getElementById('entryForm').reset();
+  document.getElementById('dateInput').value = todayISO();
+  document.getElementById('formTitle').textContent = 'Add Something New 📝';
+  document.getElementById('submitBtn').textContent = 'Add It! 🎉';
+  document.getElementById('cancelEditBtn').hidden = true;
+  clearFieldErrors();
+  updateFormLabelsForType();
+}
+
+function startEdit(id) {
+  const entry = entries.find(e => e.id === id);
+  if (!entry) return;
+  editingId = id;
+  document.getElementById(entry.type === 'owe' ? 'typeOwe' : 'typeEarning').checked = true;
+  document.getElementById('jobInput').value = entry.name;
+  document.getElementById('amountInput').value = entry.amount;
+  document.getElementById('dateInput').value = entry.date;
+  document.getElementById(entry.status === 'Paid' ? 'statusPaid' : 'statusPending').checked = true;
+  updateFormLabelsForType();
+  document.getElementById('formTitle').textContent = 'Edit This ✏️';
+  document.getElementById('submitBtn').textContent = 'Save Changes';
+  document.getElementById('cancelEditBtn').hidden = false;
+  clearFieldErrors();
+  document.getElementById('entryFormPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('jobInput').focus();
+}
+
+document.getElementById('entryForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  clearFieldErrors();
+
+  const type = document.querySelector('input[name="entryType"]:checked').value;
+  const name = document.getElementById('jobInput').value.trim();
+  const amountVal = document.getElementById('amountInput').value;
+  const amount = parseFloat(amountVal);
+  const date = document.getElementById('dateInput').value;
+  const status = document.querySelector('input[name="status"]:checked').value;
+
+  let hasError = false;
+  if (!name) { setFieldError('jobError', 'Please fill this in.'); hasError = true; }
+  if (!amountVal || isNaN(amount) || amount <= 0) { setFieldError('amountError', 'Enter an amount more than 0.'); hasError = true; }
+  if (!date) { setFieldError('dateError', 'Pick a date.'); hasError = true; }
+  if (hasError) return;
+
+  if (editingId) {
+    const entry = entries.find(e => e.id === editingId);
+    entry.type = type; entry.name = name; entry.amount = amount; entry.date = date; entry.status = status;
+    saveEntries();
+    resetForm();
+    renderAll();
+    showToast('Updated! ✏️', 'success');
+  } else {
+    entries.push({ id: uid(), type, name, amount, date, status });
+    saveEntries();
+    resetForm();
+    renderAll();
+    showToast('Added! 🎉', 'success');
+  }
+});
+
+document.getElementById('cancelEditBtn').addEventListener('click', resetForm);
+
+document.getElementById('entriesBody').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-action]');
+  if (!btn) return;
+  const id = btn.dataset.id;
+  if (btn.dataset.action === 'edit') startEdit(id);
+  else if (btn.dataset.action === 'delete') requestDelete(id);
+});
+
+document.querySelectorAll('#entriesTable th[data-key]').forEach(th => {
+  th.addEventListener('click', () => {
+    const key = th.dataset.key;
+    if (sortKey === key) { sortDir = sortDir === 'asc' ? 'desc' : 'asc'; }
+    else { sortKey = key; sortDir = key === 'date' ? 'desc' : 'asc'; }
+    renderTable();
+  });
+});
+
+document.getElementById('searchInput').addEventListener('input', (e) => {
+  searchTerm = e.target.value;
+  renderTable();
+});
+document.getElementById('statusFilter').addEventListener('change', (e) => {
+  statusFilter = e.target.value;
+  renderTable();
+});
+document.getElementById('typeFilter').addEventListener('change', (e) => {
+  typeFilter = e.target.value;
+  renderTable();
+});
+
+document.getElementById('goalForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const val = parseFloat(document.getElementById('goalInput').value);
+  if (isNaN(val) || val <= 0) { showToast('Enter a goal amount more than 0.', 'error'); return; }
+  goal = val;
+  saveGoal();
+  renderGoal();
+  showToast('Goal saved! 🎯', 'success');
+});
+
+document.getElementById('exportBtn').addEventListener('click', exportCSV);
+document.getElementById('importInput').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (file) handleImportFile(file);
+  e.target.value = '';
+});
+
+/* ---------- Theme toggle ---------- */
+function updateThemeToggleIcon(theme) {
+  document.getElementById('iconSun').hidden = theme !== 'dark';
+  document.getElementById('iconMoon').hidden = theme === 'dark';
+}
+
+function initTheme() {
+  const saved = localStorage.getItem(STORAGE_KEYS.theme);
+  const theme = saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  document.documentElement.setAttribute('data-theme', theme);
+  updateThemeToggleIcon(theme);
+}
+
+document.getElementById('themeToggle').addEventListener('click', () => {
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const next = isDark ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem(STORAGE_KEYS.theme, next); } catch (err) { /* ignore */ }
+  updateThemeToggleIcon(next);
+  requestAnimationFrame(() => { drawBarChart(); drawDonutChart(); });
+});
+
+/* ---------- Chart redraw on resize ---------- */
+if ('ResizeObserver' in window) {
+  const ro = new ResizeObserver(() => {
+    requestAnimationFrame(() => { drawBarChart(); drawDonutChart(); });
+  });
+  document.querySelectorAll('.chart-card').forEach(card => ro.observe(card));
+} else {
+  window.addEventListener('resize', debounce(() => { drawBarChart(); drawDonutChart(); }, 200));
+}
+
+/* ---------- INIT ---------- */
+function init() {
+  initTheme();
+  loadData();
+  document.getElementById('dateInput').value = todayISO();
+  document.getElementById('goalInput').value = goal > 0 ? goal : '';
+  updateFormLabelsForType();
+  renderAll();
+}
+
+init();
+</script>
+</body>
+</html>
